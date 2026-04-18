@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Android Log Analyzer</title>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #f5f5f3;
+  --surface: #ffffff;
+  --surface2: #f0efe9;
+  --border: rgba(0,0,0,0.1);
+  --border2: rgba(0,0,0,0.18);
+  --text: #1a1a18;
+  --text2: #5a5a56;
+  --text3: #8a8a84;
+  --accent: #3a5bd9;
+  --accent-bg: #eef1fc;
+  --green: #1a7a4a;
+  --green-bg: #eaf5ef;
+  --red: #c0392b;
+  --red-bg: #fdf0ef;
+  --amber: #9a6500;
+  --amber-bg: #fdf5e0;
+  --radius: 10px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1a1a18;
+    --surface: #242422;
+    --surface2: #2e2e2c;
+    --border: rgba(255,255,255,0.1);
+    --border2: rgba(255,255,255,0.18);
+    --text: #e8e8e2;
+    --text2: #a0a09a;
+    --text3: #686864;
+    --accent: #6b8aff;
+    --accent-bg: #1e2340;
+    --green: #4caf7d;
+    --green-bg: #0f2a1a;
+    --red: #e57373;
+    --red-bg: #2a1010;
+    --amber: #ffc857;
+    --amber-bg: #2a2000;
+  }
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+  overflow: hidden;
+}
+
+/* ── 사이드바 ── */
+#sidebar {
+  width: 260px;
+  min-width: 260px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.sidebar-header {
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sidebar-header h1 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  color: var(--text);
+}
+
+.sidebar-header p {
+  font-size: 12px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
+#new-btn {
+  margin: 12px 12px 0;
+  padding: 9px 14px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  width: calc(100% - 24px);
+  transition: opacity .15s;
+}
+#new-btn:hover { opacity: .88; }
+
+.history-label {
+  padding: 14px 16px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text3);
+  text-transform: uppercase;
+  letter-spacing: .6px;
+}
+
+#history-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 8px 12px;
+}
+
+.history-item {
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .1s;
+  margin-bottom: 2px;
+}
+.history-item:hover { background: var(--surface2); }
+.history-item.active { background: var(--accent-bg); }
+
+.history-item .h-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-item .h-meta {
+  font-size: 11px;
+  color: var(--text3);
+  margin-top: 2px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.type-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface2);
+  color: var(--text2);
+}
+.type-badge.logcat { background: var(--accent-bg); color: var(--accent); }
+.type-badge.anr { background: var(--red-bg); color: var(--red); }
+.type-badge.state_event { background: var(--green-bg); color: var(--green); }
+.type-badge.mixed { background: var(--amber-bg); color: var(--amber); }
+
+/* ── 메인 영역 ── */
+#main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ── 업로드 화면 ── */
+#upload-view {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+}
+
+.upload-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 36px 40px;
+  max-width: 560px;
+  width: 100%;
+  box-shadow: var(--shadow);
+}
+
+.upload-card h2 {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.upload-card p {
+  font-size: 14px;
+  color: var(--text2);
+  margin-bottom: 24px;
+  line-height: 1.6;
+}
+
+.log-type-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.type-option {
+  border: 1.5px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.type-option:hover { border-color: var(--border2); background: var(--surface2); }
+.type-option.selected { border-color: var(--accent); background: var(--accent-bg); }
+
+.type-option .t-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.type-option .t-desc {
+  font-size: 11px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
+.drop-zone {
+  border: 2px dashed var(--border2);
+  border-radius: 10px;
+  padding: 28px 20px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+  margin-bottom: 14px;
+}
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.drop-zone p { font-size: 13px; color: var(--text2); }
+.drop-zone .drop-hint { font-size: 12px; color: var(--text3); margin-top: 4px; }
+
+#file-input { display: none; }
+
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--text3);
+  font-size: 12px;
+}
+.or-divider::before, .or-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+#paste-area {
+  width: 100%;
+  height: 100px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-family: 'SF Mono', monospace;
+  background: var(--surface2);
+  color: var(--text);
+  resize: vertical;
+  outline: none;
+  margin-bottom: 14px;
+}
+#paste-area:focus { border-color: var(--accent); }
+#paste-area::placeholder { color: var(--text3); }
+
+#analyze-btn {
+  width: 100%;
+  padding: 11px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity .15s;
+}
+#analyze-btn:hover { opacity: .88; }
+#analyze-btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── 분석 화면 ── */
+#analysis-view {
+  display: none;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.analysis-header {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+}
+
+.analysis-header .a-title {
+  font-size: 15px;
+  font-weight: 600;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--border2);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface);
+  color: var(--text2);
+  cursor: pointer;
+  transition: background .1s;
+}
+.share-btn:hover { background: var(--surface2); }
+
+/* 메시지 영역 */
+#messages {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.msg {
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.msg.user .msg-bubble {
+  background: var(--accent-bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--text);
+  font-family: 'SF Mono', monospace;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.msg.assistant .msg-bubble {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px 20px;
+}
+
+.msg-bubble .markdown-body { font-size: 14px; line-height: 1.7; color: var(--text); }
+.msg-bubble .markdown-body h1,.msg-bubble .markdown-body h2,.msg-bubble .markdown-body h3 {
+  margin: 16px 0 8px; font-weight: 600;
+}
+.msg-bubble .markdown-body h1 { font-size: 18px; }
+.msg-bubble .markdown-body h2 { font-size: 16px; }
+.msg-bubble .markdown-body h3 { font-size: 14px; }
+.msg-bubble .markdown-body p { margin-bottom: 10px; }
+.msg-bubble .markdown-body ul, .msg-bubble .markdown-body ol { margin: 8px 0 10px 20px; }
+.msg-bubble .markdown-body li { margin-bottom: 4px; }
+.msg-bubble .markdown-body code {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 12px;
+  font-family: 'SF Mono', monospace;
+}
+.msg-bubble .markdown-body pre {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 10px 0;
+}
+.msg-bubble .markdown-body pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+}
+.msg-bubble .markdown-body table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.msg-bubble .markdown-body th {
+  background: var(--surface2);
+  padding: 7px 10px;
+  text-align: left;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+.msg-bubble .markdown-body td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+}
+.msg-bubble .markdown-body tr:nth-child(even) td { background: var(--surface2); }
+.msg-bubble .markdown-body strong { font-weight: 600; }
+.msg-bubble .markdown-body blockquote {
+  border-left: 3px solid var(--accent);
+  padding-left: 12px;
+  color: var(--text2);
+  margin: 8px 0;
+}
+
+.typing-dot {
+  display: inline-block;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--text3);
+  animation: blink 1.2s infinite;
+}
+.typing-dot:nth-child(2) { animation-delay: .2s; }
+.typing-dot:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%,80%,100%{opacity:.2} 40%{opacity:1} }
+
+/* 채팅 입력 */
+.chat-input-area {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chat-input-wrap {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+#chat-input {
+  flex: 1;
+  border: 1px solid var(--border2);
+  border-radius: 9px;
+  padding: 10px 14px;
+  font-size: 14px;
+  background: var(--surface2);
+  color: var(--text);
+  outline: none;
+  resize: none;
+  min-height: 42px;
+  max-height: 120px;
+  font-family: inherit;
+  line-height: 1.5;
+}
+#chat-input:focus { border-color: var(--accent); }
+
+#send-btn {
+  padding: 10px 16px;
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  height: 42px;
+  white-space: nowrap;
+  transition: opacity .15s;
+}
+#send-btn:hover { opacity: .88; }
+#send-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.chat-hint {
+  font-size: 11px;
+  color: var(--text3);
+  text-align: center;
+  margin-top: 6px;
+}
+
+/* 토스트 */
+#toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  background: var(--text);
+  color: var(--bg);
+  padding: 10px 16px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity .25s;
+  pointer-events: none;
+  z-index: 999;
+}
+#toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+
+<!-- 사이드바 -->
+<div id="sidebar">
+  <div class="sidebar-header">
+    <h1>Log Analyzer</h1>
+    <p>Android 로그 AI 분석 도구</p>
+  </div>
+  <button id="new-btn" onclick="showUpload()">+ 새 분석</button>
+  <div class="history-label">분석 이력</div>
+  <div id="history-list"></div>
+</div>
+
+<!-- 메인 -->
+<div id="main">
+
+  <!-- 업로드 화면 -->
+  <div id="upload-view">
+    <div class="upload-card">
+      <h2>로그 분석 시작</h2>
+      <p>로그 파일을 업로드하거나 붙여넣으세요.<br>AI가 에러, 상태 전환, 이상 패턴을 자동으로 분석합니다.</p>
+
+      <div class="log-type-grid">
+        <div class="type-option selected" data-type="logcat" onclick="selectType(this)">
+          <div class="t-name">Logcat</div>
+          <div class="t-desc">일반 안드로이드 로그</div>
+        </div>
+        <div class="type-option" data-type="anr" onclick="selectType(this)">
+          <div class="t-name">ANR / Crash</div>
+          <div class="t-desc">앱 응답없음 / 충돌 덤프</div>
+        </div>
+        <div class="type-option" data-type="state_event" onclick="selectType(this)">
+          <div class="t-name">상태값 / 이벤트</div>
+          <div class="t-desc">onXxxChanged 등 상태 로그</div>
+        </div>
+        <div class="type-option" data-type="mixed" onclick="selectType(this)">
+          <div class="t-name">자동 감지</div>
+          <div class="t-desc">종류 모를 때 선택</div>
+        </div>
+      </div>
+
+      <div class="drop-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+        <p>파일을 여기에 드래그하거나 클릭해서 업로드</p>
+        <p class="drop-hint">.txt .log .txt 파일 지원 · 최대 ~3MB 권장</p>
+      </div>
+      <input type="file" id="file-input" accept=".txt,.log,.text" onchange="handleFile(this)">
+
+      <div class="or-divider">또는</div>
+      <textarea id="paste-area" placeholder="로그를 여기에 붙여넣기 (Ctrl+V)..."></textarea>
+
+      <button id="analyze-btn" onclick="startAnalysis()">분석 시작</button>
+    </div>
+  </div>
+
+  <!-- 분석 화면 -->
+  <div id="analysis-view">
+    <div class="analysis-header">
+      <span class="a-title" id="a-title">분석 중...</span>
+      <button class="share-btn" onclick="copyShareLink()">링크 복사</button>
+    </div>
+    <div id="messages"></div>
+    <div class="chat-input-area">
+      <div class="chat-input-wrap">
+        <textarea id="chat-input" placeholder="추가로 궁금한 점을 질문하세요..." rows="1"
+          onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
+        <button id="send-btn" onclick="sendMessage()">전송</button>
+      </div>
+      <div class="chat-hint">Enter로 전송 · Shift+Enter로 줄바꿈</div>
+    </div>
+  </div>
+
+</div>
+
+<div id="toast"></div>
+
+<script>
+let currentSessionId = null;
+let selectedLogType = 'logcat';
+let selectedFile = null;
+let isStreaming = false;
+
+// ── 초기화 ──
+(async () => {
+  await loadHistory();
+  const params = new URLSearchParams(location.search);
+  const sid = params.get('session');
+  if (sid) loadSession(sid);
+})();
+
+// ── 로그 타입 선택 ──
+function selectType(el) {
+  document.querySelectorAll('.type-option').forEach(e => e.classList.remove('selected'));
+  el.classList.add('selected');
+  selectedLogType = el.dataset.type;
+}
+
+// ── 파일 핸들링 ──
+const dropZone = document.getElementById('drop-zone');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f) setFile(f);
+});
+
+function handleFile(input) {
+  if (input.files[0]) setFile(input.files[0]);
+}
+
+function setFile(f) {
+  selectedFile = f;
+  dropZone.querySelector('p').textContent = `선택됨: ${f.name}`;
+  dropZone.style.borderColor = 'var(--accent)';
+}
+
+// ── 분석 시작 ──
+async function startAnalysis() {
+  const pasteText = document.getElementById('paste-area').value.trim();
+  if (!selectedFile && !pasteText) {
+    showToast('파일을 업로드하거나 로그를 붙여넣어 주세요');
+    return;
+  }
+
+  const btn = document.getElementById('analyze-btn');
+  btn.disabled = true;
+  btn.textContent = '업로드 중...';
+
+  const formData = new FormData();
+  formData.append('log_type', selectedLogType);
+
+  if (selectedFile) {
+    formData.append('file', selectedFile);
+  } else {
+    formData.append('log_text', pasteText);
+  }
+
+  try {
+    const res = await fetch('/api/sessions', { method: 'POST', body: formData });
+    if (!res.ok) throw new Error(await res.text());
+    const data = await res.json();
+
+    currentSessionId = data.session_id;
+    showAnalysisView(data.title, data.session_id);
+    await streamFirstAnalysis(data.session_id, pasteText || `[파일: ${selectedFile?.name}]`);
+    await loadHistory();
+
+    // 폼 초기화
+    selectedFile = null;
+    document.getElementById('file-input').value = '';
+    document.getElementById('paste-area').value = '';
+    dropZone.querySelector('p').textContent = '파일을 여기에 드래그하거나 클릭해서 업로드';
+    dropZone.style.borderColor = '';
+  } catch (e) {
+    showToast('오류: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '분석 시작';
+  }
+}
+
+// ── 뷰 전환 ──
+function showUpload() {
+  document.getElementById('upload-view').style.display = 'flex';
+  document.getElementById('analysis-view').style.display = 'none';
+  document.querySelectorAll('.history-item').forEach(e => e.classList.remove('active'));
+  currentSessionId = null;
+  history.pushState({}, '', '/');
+}
+
+function showAnalysisView(title, sessionId) {
+  document.getElementById('upload-view').style.display = 'none';
+  document.getElementById('analysis-view').style.display = 'flex';
+  document.getElementById('a-title').textContent = title;
+  document.getElementById('messages').innerHTML = '';
+  history.pushState({}, '', `/?session=${sessionId}`);
+}
+
+// ── 스트리밍 첫 분석 ──
+async function streamFirstAnalysis(sessionId, userPreview) {
+  appendMessage('user', userPreview);
+  const assistantEl = appendMessage('assistant', '', true);
+  isStreaming = true;
+
+  const res = await fetch(`/api/sessions/${sessionId}/stream`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let fullText = '';
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const line of lines) {
+      if (!line.startsWith('data: ')) continue;
+      const payload = JSON.parse(line.slice(6));
+      if (payload.done) break;
+      fullText += payload.text;
+      renderAssistant(assistantEl, fullText);
+    }
+  }
+
+  isStreaming = false;
+  document.getElementById('send-btn').disabled = false;
+}
+
+// ── 대화형 추가 질문 ──
+async function sendMessage() {
+  const input = document.getElementById('chat-input');
+  const text = input.value.trim();
+  if (!text || isStreaming || !currentSessionId) return;
+
+  input.value = '';
+  input.style.height = 'auto';
+  document.getElementById('send-btn').disabled = true;
+  isStreaming = true;
+
+  appendMessage('user', text);
+  const assistantEl = appendMessage('assistant', '', true);
+
+  try {
+    const res = await fetch(`/api/sessions/${currentSessionId}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: text })
+    });
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let fullText = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = JSON.parse(line.slice(6));
+        if (payload.done) break;
+        fullText += payload.text;
+        renderAssistant(assistantEl, fullText);
+      }
+    }
+  } finally {
+    isStreaming = false;
+    document.getElementById('send-btn').disabled = false;
+  }
+}
+
+// ── 메시지 렌더링 ──
+function appendMessage(role, text, streaming = false) {
+  const msgs = document.getElementById('messages');
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+
+  if (role === 'user') {
+    const truncated = text.length > 300 ? text.slice(0, 300) + '\n...(로그 내용 생략)' : text;
+    div.innerHTML = `<div class="msg-bubble">${escHtml(truncated)}</div>`;
+  } else {
+    div.innerHTML = streaming
+      ? `<div class="msg-bubble"><div class="markdown-body"><span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span></div></div>`
+      : `<div class="msg-bubble"><div class="markdown-body">${marked.parse(text)}</div></div>`;
+  }
+
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+function renderAssistant(el, text) {
+  el.querySelector('.markdown-body').innerHTML = marked.parse(text);
+  const msgs = document.getElementById('messages');
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── 이력 로드 ──
+async function loadHistory() {
+  const res = await fetch('/api/sessions');
+  const sessions = await res.json();
+  const list = document.getElementById('history-list');
+  list.innerHTML = '';
+
+  if (sessions.length === 0) {
+    list.innerHTML = '<div style="padding:16px;font-size:12px;color:var(--text3);text-align:center">분석 이력이 없습니다</div>';
+    return;
+  }
+
+  sessions.forEach(s => {
+    const d = new Date(s.created_at);
+    const dateStr = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    const item = document.createElement('div');
+    item.className = 'history-item' + (s.id === currentSessionId ? ' active' : '');
+    item.innerHTML = `
+      <div class="h-title">${escHtml(s.title)}</div>
+      <div class="h-meta">
+        <span class="type-badge ${s.log_type}">${s.log_type}</span>
+        <span>${dateStr}</span>
+      </div>`;
+    item.onclick = () => loadSession(s.id);
+    list.appendChild(item);
+  });
+}
+
+async function loadSession(sessionId) {
+  const res = await fetch(`/api/sessions/${sessionId}`);
+  const data = await res.json();
+  currentSessionId = sessionId;
+
+  showAnalysisView(data.session.title, sessionId);
+
+  data.messages.forEach(m => {
+    if (m.role === 'user') {
+      appendMessage('user', m.content);
+    } else {
+      const el = appendMessage('assistant', '');
+      el.querySelector('.markdown-body').innerHTML = marked.parse(m.content);
+    }
+  });
+
+  document.querySelectorAll('.history-item').forEach(e => {
+    e.classList.toggle('active', e.querySelector('.h-title')?.textContent === data.session.title);
+  });
+}
+
+// ── 공유 링크 ──
+function copyShareLink() {
+  const url = `${location.origin}/?session=${currentSessionId}`;
+  navigator.clipboard.writeText(url).then(() => showToast('링크가 복사되었습니다'));
+}
+
+// ── 유틸 ──
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    sendMessage();
+  }
+}
+
+function autoResize(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+</script>
+</body>
+</html>
